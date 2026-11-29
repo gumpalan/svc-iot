@@ -1,161 +1,181 @@
 # svc-iot
 
-Layanan backend IoT modular untuk platform Gumpalan. Dirancang agar dapat disesuaikan dengan beragam perangkat keras otomasi rumah tanpa mengubah kode inti.
+Layanan backend IoT modular untuk ekosistem **Gumpalan**. Menangani koneksi MQTT broker, cache state real-time via WebSocket, tata letak dashboard pengguna, kontrol akses perangkat, aturan otomasi, dan pencatatan riwayat (history).
 
-> **Catatan modul**: Path modul `github.com/gumpalan/svc-iot` pada `go.mod` adalah placeholder.
+---
 
-## Status
+## Fitur Utama
 
-**Aktif & Siap Terintegrasi**:
-- Parsing deklarasi perangkat statis fleksibel (`config/devices.yaml`) berbasis channel (input, output, bidirectional, tipe data, hint UI).
-- Driver kustom fleksibel dan driver preset bawaan (Tasmota).
-- Integrasi MQTT client (Paho MQTT) dengan auto-reconnect dan langganan dinamis.
-- Cache state perangkat in-memory dan endpoint real-time WebSocket (`/iot/v1/ws`).
-- Penyimpanan database SQLite/MySQL/PostgreSQL untuk layout dashboard pengguna (`iot_dashboards`) dan hak akses kontrol (`iot_device_permissions`).
-- Fitur pencarian dan kloning layout dashboard pengguna lain dengan validasi izin perangkat yang sama.
+- **Deklarasi Perangkat Fleksibel (`config/devices.yaml`)**: Mendukung channel `input`, `output`, dan `bidirectional` dengan tipe `number`, `boolean`, `string`, serta `enum`.
+- **Driver Modular**: Driver `custom` untuk pemetaan topik per-channel (seperti `fw-sonoff` dan `fw-lamp`) serta preset `tasmota`.
+- **StateHub & WebSocket Real-Time**: Sinkronisasi telemetri dan perintah dua arah melalui `/iot/v1/ws`.
+- **Dashboard & Izin Akses**: Penyimpanan layout dashboard (`iot_dashboards`), jelajah/kloning layout publik, dan kontrol akses perangkat per user/role (`iot_device_permissions`).
+- **Otomasi & Penjadwalan**: Evaluasi kondisi sensor dan jadwal cron (`iot_automation_rules`) langsung di dalam layanan.
+- **Pencatatan Riwayat (Opt-in)**: Logging metrik sensor (`iot_sensor_logs`) dan aktivasi aktuator (`iot_actuator_logs`) dengan retensi otomatis.
+
+---
 
 ## Struktur Repositori
 
-```
+```text
 svc-iot/
-├── cmd/iot/main.go               # Titik masuk aplikasi (:8002)
-├── pkg/driver/                   # Antarmuka driver publik
-│   └── driver.go
+├── cmd/iot/main.go                    # Entry point HTTP/WebSocket server (:8002) & CLI admin
+├── pkg/driver/
+│   └── driver.go                      # Antarmuka driver publik
 ├── internal/
-│   ├── config/                   # Parser konfigurasi devices.yaml
-│   ├── core/                     # Registri perangkat, cache state, WebSocket hub
-│   ├── database/                 # Koneksi multi-mesin, dialect rebind, auto-migrate
-│   ├── discovery/                # Listener topik discovery otomatis
-│   ├── driver/                   # Driver bawaan (tasmota, genericmqtt)
-│   ├── httpapi/                  # REST handler & WebSocket endpoint
-│   ├── mqtt/                     # Manajemen koneksi MQTT broker (Paho MQTT)
-│   └── store/                    # Penyimpanan dashboard pengguna & izin perangkat
+│   ├── config/                        # Parser konfigurasi devices.yaml
+│   ├── core/                          # Registri perangkat, StateHub, automation & history engine
+│   ├── database/                      # Koneksi multi-mesin, dialect rebind, auto-migrate
+│   ├── discovery/                     # Listener topik discovery otomatis
+│   ├── driver/                        # Driver bawaan (tasmota, genericmqtt)
+│   ├── httpapi/                       # Handler REST API & WebSocket endpoint
+│   ├── mqtt/                          # Manajemen koneksi MQTT broker (Paho MQTT)
+│   └── store/                         # Persistensi dashboard, izin, aturan & history
 ├── config/
-│   ├── devices.example.yaml      # Contoh deklarasi perangkat & channel
-│   └── devices.yaml              # Konfigurasi aktif perangkat
+│   ├── devices.example.yaml           # Contoh deklarasi perangkat (fw-sonoff, fw-lamp, tasmota)
+│   └── devices.yaml                   # Konfigurasi aktif perangkat
 ├── migrations/
-│   ├── 0001_init.sql             # Skema goose tabel iot_devices
-│   ├── 0002_dashboards_and_permissions.sql # Skema tabel dashboard & izin akses
-│   └── fs.go                     # embed.FS berkas migrasi
-├── .env.example                  # Variabel lingkungan
-├── Makefile                      # Build, test, dan cross-compile arm64
+│   ├── 0001_init.sql                  # Skema tabel iot_devices
+│   ├── 0002_dashboards_and_permissions.sql # Skema dashboard & izin akses
+│   ├── 0003_automation_rules.sql      # Skema aturan otomasi
+│   ├── 0004_history.sql               # Skema log sensor & aktuator
+│   └── fs.go                          # embed.FS berkas migrasi SQL
+├── .env.example                       # Template variabel lingkungan
+├── Makefile                           # Build, test, dan cross-compile ARM64
 └── README.md
 ```
 
+---
+
 ## Menjalankan Layanan
 
-### Menjalankan Langsung:
+### 1. Konfigurasi Awal
+
+```bash
+cp .env.example .env
+cp config/devices.example.yaml config/devices.yaml
+```
+
+### 2. Jalankan Server Lokal
+
 ```bash
 make run
 # atau
 go run ./cmd/iot
 ```
 
-### Menjalankan Pengujian:
+### 3. Pengujian & Build Binary
+
 ```bash
-make test
-# atau
-go test -v ./...
+make test          # atau: go test -v ./...
+make build         # output: bin/iot
+make build-arm64   # cross-compile Linux ARM64
 ```
 
-### Build Binary:
-```bash
-make build
-```
+---
 
-## Konfigurasi Lingkungan (.env)
-
-Variabel lingkungan yang didukung:
+## Konfigurasi Lingkungan (`.env`)
 
 | Variabel | Pilihan Nilai | Default | Keterangan |
 | --- | --- | --- | --- |
 | `DB_CONNECTION` | `sqlite`, `mysql`, `mariadb`, `pgsql` | `sqlite` | Mesin database |
-| `DB_DATABASE` | String | `./data/iot.db` | Path berkas sqlite atau nama database |
-| `DB_HOST` | Host / IP | `127.0.0.1` | Host database server |
+| `DB_DATABASE` | String | `./data/iot.db` | Path berkas SQLite atau nama database |
+| `DB_HOST` | Host / IP | `127.0.0.1` | Host server database |
 | `DB_PORT` | Angka | `3306` / `5432` | Port server database |
 | `DB_USERNAME` | String | - | Username database |
 | `DB_PASSWORD` | String | - | Password database |
-| `DB_SSLMODE` | `disable`, `require`, dll | `disable` | Khusus PostgreSQL |
-| `DB_URL` | DSN lengkap | - | Menimpa variabel di atas jika diisi |
-| `DB_AUTO_MIGRATE` | `true`, `false` | `true` | Menjalankan migrasi goose otomatis saat startup |
+| `DB_SSLMODE` | `disable`, `require`, dll. | `disable` | Khusus PostgreSQL |
+| `DB_URL` | DSN lengkap | - | Menimpa variabel `DB_*` di atas jika diisi |
+| `DB_AUTO_MIGRATE` | `true`, `false` | `true` | Migrasi skema otomatis saat startup |
 | `PORT` | Angka | `8002` | Port listener HTTP/WebSocket |
-| `DEVICES_CONFIG_PATH`| Path berkas | `config/devices.yaml` | Lokasi berkas YAML deklarasi perangkat |
-| `MQTT_BROKER` | Host / URL | `tcp://127.0.0.1:1883` | Alamat broker MQTT (misal `broker.emqx.io:1883`) |
-| `MQTT_CLIENT_ID` | String | `gumpalan_svc_iot_<timestamp>` | ID client MQTT |
-| `MQTT_USERNAME` | String | - | Username otentikasi broker MQTT |
-| `MQTT_PASSWORD` | String | - | Password otentikasi broker MQTT |
+| `DEVICES_CONFIG_PATH` | Path berkas | `config/devices.yaml` | Lokasi berkas YAML deklarasi perangkat |
+| `MQTT_BROKER` | URL | `tcp://127.0.0.1:1883` | Alamat broker MQTT |
+| `MQTT_CLIENT_ID` | String | `gumpalan_svc_iot` | ID client MQTT |
+| `MQTT_USERNAME` | String | - | Username broker MQTT |
+| `MQTT_PASSWORD` | String | - | Password broker MQTT |
+| `HISTORY_MODE` | `none`, `sensor`, `actuator`, `all` | `none` | Mode pencatatan riwayat (`none` = nonaktif) |
+| `HISTORY_RETENTION_DAYS` | Angka | `0` | Hapus log lebih dari N hari (`0` = simpan selamanya) |
+
+---
 
 ## Format Deklarasi Perangkat (`devices.yaml`)
 
+Contoh deklarasi perangkat `fw-sonoff` (lihat `config/devices.example.yaml` untuk contoh lengkap termasuk `fw-lamp` dan `tasmota`):
+
 ```yaml
 devices:
-  - id: "living-room-sensor"
-    name: "Sensor Ruang Tamu"
+  - id: "sonoff-basic-r4-1"
+    name: "Sonoff Basic R4"
     driver: "custom" # custom | tasmota | generic_mqtt
     channels:
-      - id: "temperature"
-        name: "Suhu"
-        direction: "input" # input | output | bidirectional
-        topic: "gumpalan/device/living-room/tele/temp"
-        type: "number" # number | boolean | string | enum
-        unit: "°C"
-        min: 0
-        max: 50
-        ui_hint: "gauge"
-
-      - id: "fan_power"
-        name: "Power Kipas"
-        direction: "bidirectional"
-        command_topic: "gumpalan/device/living-room/cmd/fan"
-        state_topic: "gumpalan/device/living-room/stat/fan"
-        type: "boolean"
+      - id: "relay"
+        name: "Relay"
+        direction: "bidirectional" # input | output | bidirectional
+        command_topic: "sonoff/basicr4-1/relay/set"
+        state_topic: "sonoff/basicr4-1/relay/state"
+        type: "boolean" # number | boolean | string | enum
         ui_hint: "toggle"
 ```
 
+---
+
 ## Daftar Endpoint REST & WebSocket
 
-Semua endpoint modul berada di bawah prefix `/iot/v1/`:
+Seluruh endpoint modul berada di bawah prefix `/iot/v1/` (dilindungi `auth_request /_verify` pada Nginx gateway):
 
 | Metode | Endpoint | Keterangan |
 | --- | --- | --- |
 | `GET` | `/iot/v1/healthz` | Health check layanan |
-| `GET` | `/iot/v1/ws` | Stream WebSocket dua arah (telemetri & command) |
+| `GET` | `/iot/v1/ws` | Stream WebSocket dua arah (telemetri & perintah) |
 | `GET` | `/iot/v1/devices` | Daftar perangkat dan status channel terkini |
 | `GET` | `/iot/v1/devices/{id}` | Detail satu perangkat |
 | `POST` | `/iot/v1/devices/{id}/command` | Kirim perintah ke channel perangkat (`{"channel":"...","value":...}`) |
 | `GET` | `/iot/v1/dashboards` | Daftar layout dashboard milik pengguna aktif |
 | `POST` | `/iot/v1/dashboards` | Buat layout dashboard baru |
+| `GET` | `/iot/v1/dashboards/explore` | Jelajahi layout publik pengguna lain |
 | `GET` | `/iot/v1/dashboards/{id}` | Ambil layout dashboard berdasarkan ID |
 | `PUT` | `/iot/v1/dashboards/{id}` | Perbarui layout dashboard |
-| `DELETE`| `/iot/v1/dashboards/{id}` | Hapus layout dashboard |
-| `GET` | `/iot/v1/dashboards/explore` | Jelajahi layout publik pengguna lain (terfilter perangkat yang sama) |
-| `POST` | `/iot/v1/dashboards/{id}/clone` | Kloning layout dashboard publik ke akun pengguna aktif |
-| `GET` | `/iot/v1/permissions` | Daftar izin akses perangkat (admin only, filter `?deviceId=...`) |
-| `POST` | `/iot/v1/permissions` | Buat izin akses baru untuk role/user (admin only) |
-| `DELETE`| `/iot/v1/permissions/{id}` | Cabut izin akses perangkat (admin only) |
+| `DELETE` | `/iot/v1/dashboards/{id}` | Hapus layout dashboard |
+| `POST` | `/iot/v1/dashboards/{id}/clone` | Kloning layout dashboard publik |
+| `GET` | `/iot/v1/permissions` | Daftar izin akses perangkat (admin, filter `?deviceId=...`) |
+| `POST` | `/iot/v1/permissions` | Buat izin akses baru untuk role/user (admin) |
+| `DELETE` | `/iot/v1/permissions/{id}` | Cabut izin akses perangkat (admin) |
+| `GET` | `/iot/v1/rules` | Daftar aturan otomasi (milik sendiri & aturan bersama) |
+| `POST` | `/iot/v1/rules` | Buat aturan otomasi baru |
+| `GET` | `/iot/v1/rules/{id}` | Detail aturan otomasi |
+| `PUT` | `/iot/v1/rules/{id}` | Perbarui aturan otomasi |
+| `PATCH` | `/iot/v1/rules/{id}/toggle` | Aktifkan/nonaktifkan aturan otomasi |
+| `DELETE` | `/iot/v1/rules/{id}` | Hapus aturan otomasi |
+| `POST` | `/iot/v1/rules/{id}/test` | Uji eksekusi aksi aturan secara manual |
+| `GET` | `/iot/v1/history/capabilities` | Cek status fitur history di server (`HISTORY_MODE`) |
+| `GET` | `/iot/v1/devices/{id}/history/sensor` | Query riwayat pembacaan sensor |
+| `GET` | `/iot/v1/devices/{id}/history/actuator` | Query riwayat aktivasi aktuator |
 
-## Perintah CLI Administrasi
+---
 
-Perintah CLI `iot` dapat dijalankan langsung melalui binary hasil compile atau `go run ./cmd/iot`:
+## Manajemen CLI (`iot`)
+
+Perintah CLI dapat dijalankan melalui binary hasil compile atau `go run ./cmd/iot` tanpa perlu menghentikan server:
 
 ```bash
-# 1. Tampilkan daftar perangkat terdaftar dari konfigurasi YAML
+# 1. Daftar perangkat & channel dari devices.yaml
 go run ./cmd/iot device list
 
-# 2. Tampilkan semua izin perangkat yang tersimpan di database
-go run ./cmd/iot perm list
-go run ./cmd/iot perm list living-room-sensor
+# 2. Manajemen izin akses perangkat
+go run ./cmd/iot perm list [device_id]
+go run ./cmd/iot perm grant <device_id> <target> [--role] [--readonly]
+go run ./cmd/iot perm revoke <perm_id>
 
-# 3. Beri izin akses ke user atau role tertentu
-go run ./cmd/iot perm grant living-room-sensor role_user --role
-go run ./cmd/iot perm grant living-room-sensor usr_123456
-go run ./cmd/iot perm grant living-room-sensor usr_123456 --readonly
-
-# 4. Cabut izin akses
-go run ./cmd/iot perm revoke perm_4879dad00e24
+# 3. Manajemen aturan otomasi
+go run ./cmd/iot rule list
+go run ./cmd/iot rule toggle <rule_id> [on|off]
+go run ./cmd/iot rule delete <rule_id>
 ```
 
-> **Catatan Akses:** Jika suatu perangkat belum memiliki baris izin di database, maka perangkat tersebut dapat diakses oleh semua pengguna terautentikasi (default terbuka). Setelah ada satu atau lebih izin, hanya user atau role yang terdaftar (atau role `admin`) yang dapat melihat dan mengontrol perangkat tersebut.
+> [!NOTE]
+> Jika suatu perangkat belum memiliki baris izin di database, perangkat tersebut dapat diakses oleh seluruh pengguna terautentikasi. Setelah ada satu atau lebih izin, hanya user/role terdaftar (atau role `admin`) yang dapat melihat dan mengontrol perangkat tersebut.
+
+---
 
 ## Lisensi dan Dependensi
 

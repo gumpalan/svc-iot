@@ -1,12 +1,29 @@
+# Contoh deklarasi perangkat IoT untuk svc-iot.
+# Salin berkas ini menjadi config/devices.yaml lalu sesuaikan dengan perangkat Anda.
+
 devices:
-  - id: "living-room-sensor"
-    name: "Sensor Ruang Tamu"
+  # Contoh 1: Sonoff Basic R4 (fw-sonoff)
+  - id: "sonoff-basic-r4-1"
+    name: "Sonoff Basic R4"
+    driver: "custom"
+    channels:
+      - id: "relay"
+        name: "Relay"
+        direction: "bidirectional"
+        command_topic: "sonoff/basicr4-1/relay/set"
+        state_topic: "sonoff/basicr4-1/relay/state"
+        type: "boolean"
+        ui_hint: "toggle"
+
+  # Contoh 2: Room Lamp ESP32 (fw-lamp)
+  - id: "room-lamp-1"
+    name: "Room Lamp"
     driver: "custom"
     channels:
       - id: "temperature"
         name: "Suhu"
         direction: "input"
-        topic: "gumpalan/device/living-room/tele/temp"
+        topic: "gumpalan/room-lamp-1/sensor/temperature"
         type: "number"
         unit: "°C"
         min: 0
@@ -16,21 +33,52 @@ devices:
       - id: "humidity"
         name: "Kelembaban"
         direction: "input"
-        topic: "gumpalan/device/living-room/tele/humidity"
+        topic: "gumpalan/room-lamp-1/sensor/humidity"
         type: "number"
         unit: "%"
         min: 0
         max: 100
-        ui_hint: "value_display"
+        ui_hint: "gauge"
 
-      - id: "fan_power"
-        name: "Power Kipas"
+      - id: "lamp_power"
+        name: "Power Lampu"
         direction: "bidirectional"
-        command_topic: "gumpalan/device/living-room/cmd/fan"
-        state_topic: "gumpalan/device/living-room/stat/fan"
+        command_topic: "gumpalan/room-lamp-1/lamp/power/set"
+        state_topic: "gumpalan/room-lamp-1/lamp/power/state"
         type: "boolean"
         ui_hint: "toggle"
 
+      - id: "lamp_brightness"
+        name: "Kecerahan Lampu"
+        direction: "bidirectional"
+        command_topic: "gumpalan/room-lamp-1/lamp/brightness/set"
+        state_topic: "gumpalan/room-lamp-1/lamp/brightness/state"
+        type: "number"
+        min: 1
+        max: 100
+        unit: "%"
+        ui_hint: "slider"
+
+      - id: "lcd_backlight"
+        name: "Backlight LCD"
+        direction: "bidirectional"
+        command_topic: "gumpalan/room-lamp-1/lcd/backlight/set"
+        state_topic: "gumpalan/room-lamp-1/lcd/backlight/state"
+        type: "boolean"
+        ui_hint: "toggle"
+
+      - id: "sleep_timer"
+        name: "Sleep Timer"
+        direction: "bidirectional"
+        command_topic: "gumpalan/room-lamp-1/lamp/timer/set"
+        state_topic: "gumpalan/room-lamp-1/lamp/timer/state"
+        type: "number"
+        min: 0
+        max: 120
+        unit: "menit"
+        ui_hint: "slider"
+
+  # Contoh 3: Perangkat dengan firmware Tasmota standar
   - id: "lampu-kamar"
     name: "Lampu Kamar Tidur"
     driver: "tasmota"
@@ -43,25 +91,3 @@ devices:
         state_topic: "stat/lampu_kamar/POWER"
         type: "boolean"
         ui_hint: "toggle"
-
-  - id: "smart-clock"
-    name: "Smart Clock ESP32"
-    driver: "custom"
-    channels:
-      - id: "display_text"
-        name: "Teks Layar"
-        direction: "output"
-        command_topic: "gumpalan/clock/display/set"
-        type: "string"
-        ui_hint: "text_input"
-
-      - id: "brightness"
-        name: "Kecerahan Layar"
-        direction: "bidirectional"
-        command_topic: "gumpalan/clock/brightness/set"
-        state_topic: "gumpalan/clock/brightness/stat"
-        type: "number"
-        min: 0
-        max: 100
-        unit: "%"
-        ui_hint: "slider"
